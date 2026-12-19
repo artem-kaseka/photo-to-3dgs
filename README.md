@@ -2,12 +2,47 @@
 
 Turn any single still photograph into a 60 fps interactive **3D Gaussian Splatting + Three.js (WebGL2)** showcase with living elements (water, fire, smoke, steam, fog, rain, snow, pollen, wind waves, neon reflections), 5 live diagnostic lookdev passes, deterministic MP4 exports, and spatial `48 kHz` stereo sound.
 
-![Multi-scene gallery built with photo-3dgs-fluid-demo](docs/assets/scene-gallery.jpg)
-
 ![Three.js](https://img.shields.io/badge/Three.js-WebGL2%20%2B%20GLSL-111827?style=flat-square)
 ![ML Extraction](https://img.shields.io/badge/3D%20Bake-DAv2%20%2B%20Marigold%20%2B%20SAM%202.1-0f766e?style=flat-square)
 ![Capture](https://img.shields.io/badge/Capture-Headless%20Chrome%20%2B%20ffmpeg-1d4ed8?style=flat-square)
 ![Audio](https://img.shields.io/badge/Audio-48%20kHz%20Stereo%20AAC-7c2d12?style=flat-square)
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/assets/storm-beacon.gif" width="100%" alt="Storm Beacon animated loop" /><br />
+      <b>Storm Beacon</b><br />
+      <sub>Water + roaring fire + fire-lit fog + rain</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/campfire-creek.gif" width="100%" alt="Campfire and Creek animated loop" /><br />
+      <b>Campfire &amp; Creek</b><br />
+      <sub>Flowing creek + 3D flickering firelight + smoke</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/steam-vents.gif" width="100%" alt="Steam Vents animated loop" /><br />
+      <b>Steam Vents</b><br />
+      <sub>3 fumarole plumes + mist + drifting vapor</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/assets/falling-rain.gif" width="100%" alt="Falling Rain animated loop" /><br />
+      <b>Falling Rain</b><br />
+      <sub>Slanted rain streaks + concentric puddle rings</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/floating-pollen.gif" width="100%" alt="Floating Pollen animated loop" /><br />
+      <b>Floating Pollen</b><br />
+      <sub>Volumetric sunbeams + 2,400 bokeh motes</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/neon-reflections.gif" width="100%" alt="Neon Reflections animated loop" /><br />
+      <b>Neon Reflections</b><br />
+      <sub>Phase-locked magenta/cyan puddle flicker</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -58,7 +93,9 @@ The scene runs as stacked GPU layers inside `MediumSystem.ts` and `SceneTerrain.
 
 ### 3. The 5 Diagnostic Lookdev Passes
 
-![Storm Beacon multi-pass breakdown](docs/assets/multipass-breakdown.jpg)
+<p align="center">
+  <img src="docs/assets/storm-beacon-multipass.gif" width="420" alt="Storm Beacon 5-pass wipe animation" />
+</p>
 
 These passes are real engineering gates (**Gate 2**), not just visual effects:
 
@@ -71,6 +108,13 @@ These passes are real engineering gates (**Gate 2**), not just visual effects:
 | `5` | **Motion Vectors** | RG-encoded 2D velocity + animated world-space arrows (`sdSeg`) confirming current direction, boulder deflection, and zero bleed onto static subjects |
 
 Drag the **Split View** handle to compare Beauty directly against any technical pass in real time.
+
+<details>
+<summary>High-res 6-frame pass breakdown sheet</summary>
+
+![Storm Beacon multi-pass breakdown](docs/assets/multipass-breakdown.jpg)
+
+</details>
 
 ### 4. Deterministic Capture & Spatial Stereo Sound
 
@@ -126,9 +170,14 @@ Supported framing flags: default `16:9` (`1920×1080`), `--square` (`1080×1080`
 photo-3dgs-fluid-demo/
 ├── README.md
 ├── docs/assets/
-│   ├── scene-gallery.jpg                    # 3x2 showcase of 6 built scenes
-│   ├── multipass-breakdown.jpg              # 3x2 Storm Beacon diagnostic sheet
-│   └── hero-storm-beacon.jpg                # Clean 4-element beauty frame
+│   ├── storm-beacon.gif                     # Water + fire + fog + rain loop
+│   ├── campfire-creek.gif                   # Creek + flickering firelight loop
+│   ├── steam-vents.gif                      # Fumarole plumes + mist loop
+│   ├── falling-rain.gif                     # Rain streaks + puddle rings loop
+│   ├── floating-pollen.gif                  # Sunbeams + bokeh motes loop
+│   ├── neon-reflections.gif                 # Flickering neon puddle loop
+│   ├── storm-beacon-multipass.gif           # Animated 5-pass wipe demo
+│   └── multipass-breakdown.jpg              # High-res 3x2 diagnostic sheet
 └── .agents/skills/photo-3dgs-fluid-demo/
     ├── SKILL.md                             # End-to-end runbook, gates & invariants
     ├── references/
@@ -138,12 +187,3 @@ photo-3dgs-fluid-demo/
         ├── record_demo.mjs                  # Deterministic Chrome + CDP + ffmpeg CLI
         └── install_global.sh                # Installs skill copies across local agents
 ```
-
----
-
-## Built With
-
-<p align="center">
-  <img src="docs/assets/hero-storm-beacon.jpg" width="460" alt="Storm Beacon 4-element 3DGS beauty frame" />
-</p>
-<p align="center"><sub><b>Storm Beacon</b>: water, roaring fire, fire-lit drifting fog, and slanted falling rain rendered live from a single photo.</sub></p>
