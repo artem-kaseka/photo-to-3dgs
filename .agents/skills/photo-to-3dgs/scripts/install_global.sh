@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Install real directory copies of photo-3dgs-fluid-demo into every global agent
+# Install real directory copies of photo-to-3dgs into every global agent
 # skills directory on this machine. Real copies avoid cross-workspace symlink
 # blocks (e.g. Antigravity denying reads that resolve into another repo).
 

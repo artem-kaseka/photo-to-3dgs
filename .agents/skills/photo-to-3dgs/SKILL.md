@@ -1,5 +1,5 @@
 ---
-name: photo-3dgs-fluid-demo
+name: photo-to-3dgs
 description: >-
   Turn any still photograph into an interactive Vite + TypeScript + Three.js
   (WebGL2) 3D Gaussian Splatting and real-time GLSL multi-element showcase
@@ -54,7 +54,7 @@ Follow [project-architecture.md](./references/project-architecture.md):
 ### 4. Build & Visually Inspect All 6 Passes
 ```bash
 npm run build
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --inspect [--square | --4x5] --scratch "$SCRATCH_DIR"
 ```
 **Gate 2:** Confirm **`Console errors: 0`** and **`Relevant warnings: 0`**, then inspect all 6 PNGs (`beauty.png`, `normals.png`, `pointcloud.png`, `whitemodel.png`, `motionvectors.png`, `split.png`) with `read_file`:
@@ -65,11 +65,11 @@ node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
 
 ### 5. Record Deterministic Social Demos (Multi-Pass + Clean Beauty Loop)
 ```bash
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --record [--square | --4x5] \
   --out "$PWD/demo-x-1x1.mp4" --scratch "$SCRATCH_DIR"
 
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --record [--square | --4x5] --beauty-only --hide-hud \
   --out "$PWD/demo-x-1x1-clean.mp4" --scratch "$SCRATCH_DIR"
 ```

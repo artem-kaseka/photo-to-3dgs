@@ -1,6 +1,6 @@
 <div align="center">
 
-# photo-3dgs-fluid-demo
+# photo-to-3dgs
 
 **An Agent Skill for Google Antigravity**
 
@@ -70,16 +70,16 @@ All 6 scenes below were built end-to-end by Google Antigravity using this skill,
 Clone this repository and copy the skill into Antigravity's global skills directory (`~/.gemini/config/skills/`):
 
 ```bash
-git clone https://github.com/artem-kaseka/photo-3dgs-fluid-demo.git
-cd photo-3dgs-fluid-demo
+git clone https://github.com/artem-kaseka/photo-to-3dgs.git
+cd photo-to-3dgs
 mkdir -p ~/.gemini/config/skills
-cp -R .agents/skills/photo-3dgs-fluid-demo ~/.gemini/config/skills/
+cp -R .agents/skills/photo-to-3dgs ~/.gemini/config/skills/
 ```
 
 Or run the bundled installer, which writes real directory copies (avoiding cross-workspace symlink blocks in Antigravity) into `~/.gemini/config/skills/`, `~/.agents/skills/`, and other detected local agent skill directories:
 
 ```bash
-./.agents/skills/photo-3dgs-fluid-demo/scripts/install_global.sh
+./.agents/skills/photo-to-3dgs/scripts/install_global.sh
 ```
 
 ### Workspace install (Project-scoped, shareable in Git)
@@ -88,13 +88,13 @@ Copy the skill folder into any project's `.agents/skills/` directory. Antigravit
 
 ```bash
 mkdir -p /path/to/your-project/.agents/skills
-cp -R .agents/skills/photo-3dgs-fluid-demo /path/to/your-project/.agents/skills/
+cp -R .agents/skills/photo-to-3dgs /path/to/your-project/.agents/skills/
 ```
 
 ### Via `npx skills` CLI
 
 ```bash
-npx skills add artem-kaseka/photo-3dgs-fluid-demo -s photo-3dgs-fluid-demo -g
+npx skills add artem-kaseka/photo-to-3dgs -s photo-to-3dgs -g
 ```
 
 ### Local runtime prerequisites
@@ -112,7 +112,7 @@ This skill uses Antigravity's **progressive disclosure**: at idle, Antigravity k
 
 ### Example prompts
 
-- **Animate an attached photo:** *"Use `photo-3dgs-fluid-demo` to turn this river photo into an interactive 3DGS scene and record a 1:1 demo."*
+- **Animate an attached photo:** *"Use `photo-to-3dgs` to turn this river photo into an interactive 3DGS scene and record a 1:1 demo."*
 - **Generate and animate from scratch** (invokes Antigravity's `image-generator` subagent): *"Generate a twilight campfire beside a mountain creek and build a 3DGS demo with stereo ambient audio."*
 - **Multi-element combo:** *"Build a 3DGS scene combining flowing water, roaring fire, fire-lit fog, and slanted rain."*
 - **Pixel-locked photo edit:** *"Add a dog standing beside the hiker pixel-locked, re-bake the maps, and re-record."*
@@ -188,15 +188,15 @@ Drag the **Split View** handle in the web app to compare Beauty directly against
 
 ```bash
 # Gate 2: capture 6 diagnostic PNGs + report console/WebGL errors
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --inspect --square --scratch "$SCRATCH_DIR"
 
 # Gate 3a: 16s multi-pass breakdown MP4 (1080x1080)
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --record --square --out "$PWD/demo-x-1x1.mp4" --scratch "$SCRATCH_DIR"
 
 # Gate 3b: 16s HUD-free beauty loop MP4 (1080x1080)
-node ~/.gemini/config/skills/photo-3dgs-fluid-demo/scripts/record_demo.mjs \
+node ~/.gemini/config/skills/photo-to-3dgs/scripts/record_demo.mjs \
   --project "$PWD" --record --square --beauty-only --hide-hud \
   --out "$PWD/demo-x-1x1-clean.mp4" --scratch "$SCRATCH_DIR"
 ```
@@ -208,7 +208,7 @@ Supported framing flags: default `16:9` (`1920×1080`), `--square` (`1080×1080`
 ## Skill Anatomy
 
 ```text
-photo-3dgs-fluid-demo/
+photo-to-3dgs/
 ├── README.md
 ├── docs/assets/
 │   ├── storm-beacon.gif                     # Water + fire + fog + rain loop
@@ -219,7 +219,7 @@ photo-3dgs-fluid-demo/
 │   ├── neon-reflections.gif                 # Flickering neon puddle loop
 │   ├── storm-beacon-multipass.gif           # Animated 5-pass wipe demo
 │   └── multipass-breakdown.jpg              # High-res 3x2 diagnostic sheet
-└── .agents/skills/photo-3dgs-fluid-demo/
+└── .agents/skills/photo-to-3dgs/
     ├── SKILL.md                             # Main runbook, 3 gates & invariants
     ├── references/
     │   ├── project-architecture.md          # File layout, renderOrder, adaptation matrix
