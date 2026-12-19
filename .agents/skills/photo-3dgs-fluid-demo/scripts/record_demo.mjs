@@ -13,6 +13,8 @@
  *   --project <dir>        Vite project root containing built dist/ (default: cwd)
  *   --inspect              Capture 6 diagnostic PNGs + print console/WebGL errors
  *   --record               Record choreographed MP4 + 3x2 contact sheet
+ *   --beauty-only          Record pure RGB Beauty pass (no diagnostic layer switches)
+ *   --hide-hud             Hide the HUD overlay during capture
  *   --square               1080x1080 (1:1) framing
  *   --4x5                  1080x1350 (4:5) framing
  *   --out <path>           Output MP4 path (default: <project>/demo-x[-1x1|-4x5].mp4)
@@ -47,6 +49,8 @@ function parseArgs(argv) {
     distanceStart: null,
     distanceEnd: null,
     polarBase: null,
+    beautyOnly: argv.includes('--beauty-only'),
+    hideHud: argv.includes('--hide-hud'),
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -94,7 +98,7 @@ const suffix = OPTS.aspect === '16x9' ? '' : `-${OPTS.aspect}`;
 const SCRATCH_DIR = OPTS.scratch || path.join(os.tmpdir(), 'photo-3dgs-demo-capture');
 const INSPECT_DIR = path.join(SCRATCH_DIR, `inspect${suffix}`);
 const OUTPUT_VIDEO = OPTS.out || path.join(OPTS.project, `demo-x${suffix}.mp4`);
-const CONTACT_SHEET = path.join(SCRATCH_DIR, `contact-sheet${suffix}.jpg`);
+const CONTACT_SHEET = path.join(SCRATCH_DIR, `contact-sheet${suffix}${OPTS.beautyOnly ? '-clean' : ''}.jpg`);
 const CHROME_PROFILE = path.join(os.tmpdir(), `photo-3dgs-chrome-${OPTS.cdpPort}`);
 const CHROME_BIN = findChromeBinary();
 
@@ -132,6 +136,16 @@ function choreograph(tSec) {
     rightMode: 1,
     splitPos: 0.5,
   };
+
+  if (OPTS.beautyOnly) {
+    return {
+      ...base,
+      distance: lerp(dStart, dEnd, 0.5 - 0.5 * Math.cos(norm * Math.PI * 2)),
+      renderMode: 0,
+      splitEnabled: false,
+      splatScale: 1.0,
+    };
+  }
 
   // Beat 1: 0% - 17.5% — Beauty hero hold
   if (norm < 0.175) return { ...base, renderMode: 0 };
@@ -349,6 +363,10 @@ async function run() {
     })()`);
     console.log(`WebGL renderer: ${glInfo} | hook: window.${hookName}`);
     await sleep(250);
+
+    if (OPTS.hideHud) {
+      await cdp.eval("(() => { const h = document.getElementById('hud') || document.querySelector('.hud, .hud-root'); if (h) h.style.display = 'none'; })()");
+    }
 
     const callHook = (state, t) =>
       `window[${JSON.stringify(hookName)}].setState(${JSON.stringify(state)}); window[${JSON.stringify(hookName)}].renderAt(${t.toFixed(4)});`;

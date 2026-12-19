@@ -1,101 +1,123 @@
-# Shader & Bake Reference
+# Shader, Bake & Audio Reference
 
-Technical contracts and field-tested pitfalls for baking pixel-registered pass maps from a still photograph and driving real-time fluid + 3DGS GLSL shaders in Three.js (`ShaderMaterial`, GLSL ES 1.00 compatible).
+Technical contracts, multi-element GLSL recipes, and production-tested pitfalls for turning a still photograph into a live Three.js + 3DGS lookdev showcase with synchronized `48 kHz` stereo audio.
 
 ---
 
 ## 1. Five-Pass Texture Contract (`public/assets/`)
 
-All textures use **`flipY = false`**, `ClampToEdgeWrapping`, `LinearFilter`, and `generateMipmaps = false`. UV `(0, 0)` maps to top-left `(-W/2, -W/2)` and `(1, 1)` maps to bottom-right `(+W/2, +W/2)` in world XZ.
+All data textures use **`flipY = false`**, `ClampToEdgeWrapping`, `LinearFilter`, and `generateMipmaps = false`. UV `(0, 0)` maps to top-left `(-W/2, -W/2)` and `(1, 1)` maps to bottom-right `(+W/2, +W/2)` in world XZ.
 
 | File | Resolution | Color Space | Channel Packing |
 | :--- | :--- | :--- | :--- |
-| `albedo.jpg` | Source native (e.g. `2000×2000`, q93) | `THREE.SRGBColorSpace` | RGB photographic plate (decoded sRGB→linear automatically on WebGL2) |
-| `water_mask.png` | `1024×1024` RGBA | `THREE.NoColorSpace` | **R**: active fluid/motion mask · **G**: wet shore / transition zone · **B**: high-energy highlight/foam mask · **A**: localized emissive/sunset reflection mask |
-| `depth.png` | `1024×1024` RGBA | `THREE.NoColorSpace` | **R**: 3D elevation heightfield `[0..1]` · **G**: baked cavity/contact AO · **B**: fluid depth proxy (distance inside active mask) · **A**: secondary sway mask (foliage/canopy/flags) |
-| `normal.png` | `1024×1024` RGB | `THREE.NoColorSpace` | World-space normal map `(n * 0.5 + 0.5)` from macro heightfield gradient + fine luminance micro-relief |
+| `albedo.jpg` | `1024×1024` or native | `THREE.SRGBColorSpace` | RGB photographic plate (decoded sRGB→linear automatically on WebGL2) |
+| `water_mask.png` | `1024×1024` RGBA | `THREE.NoColorSpace` | **R**: active fluid/motion mask · **G**: static subjects mask (humans, animals, boats, tents) · **B**: high-energy feature mask (rapids foam, puddles, crest, magenta neon, sunbeam) · **A**: secondary feature mask (flame tongue, smoke veil, lantern glow, cyan neon, dapple) |
+| `depth.png` | `1024×1024` RGBA | `THREE.NoColorSpace` | **R**: 3D elevation heightfield `[0..1]` · **G**: baked cavity/contact AO (`>= 0.46`) · **B**: active mask copy · **A**: canopy/secondary sway mask |
+| `normal.png` | `1024×1024` RGB | `THREE.NoColorSpace` | World-space normal map `(n * 0.5 + 0.5)` combining DC-bias-removed Marigold normals (`0.62`) + depth gradient (`0.38`), `y >= 0.18` |
 | `flow_map.png` | `1024×1024` RGBA | `THREE.NoColorSpace` | **R**: `vx * 0.5 + 0.5` · **G**: `vz * 0.5 + 0.5` · **B**: normalized speed · **A**: normalized turbulence |
 
-### Python Baking Blueprint (`PIL`, `numpy`, `scipy.ndimage`)
+### Offline ML Baking Pipeline (`scripts/bake_scene_assets.py`)
 
-1. **Trace the fluid corridor & obstacles in normalized `[0, 1]` UV coordinates**:
-   - Build polygon masks via `PIL.ImageDraw.polygon`.
-   - Refine edges with image RGB cues (e.g., exclude overhanging dark green foliage using `g - max(r * 0.92, b * 1.08)`).
-   - Zero out fluid masks cleanly over static obstacles (boulders, piers, vehicles, figures) with Gaussian feathering (`sigma = 2.0–2.5`).
-   - Protect deep fluid interiors using `binary_erosion` + `gaussian_filter` so dark wave shadows don't punch holes.
-2. **Generate analytical hydraulic flow with obstacle dipole deflection**:
-   - Compute nearest-segment tangent `(tx, tz)` along a polyline centerline and smooth heavily (`sigma = 16`).
-   - Accelerate speed through foam/rapids/center zones; decelerate along shallow edges.
-   - For each obstacle `(bu, bv, ru, rv)`, apply:
-     - **Dipole deflection**: `vx -= (2 * u_dot_t * ux - tx) * gain * r_ratio * falloff`
-     - **Lateral parting push** perpendicular to tangent
-     - **Downstream wake swirl & turbulence boost** (`along > -rad * 0.2`)
-   - Multiply final `(vx, vz, speed, turb)` by `smoothstep(0.05, 0.45, water_mask)` and clip magnitude to `<= 1.0`.
-3. **Bake heightfield (`depth.png` R) & AO (`depth.png` G)**:
-   - Use smooth polygon borders (`gaussian_filter(..., sigma=9..10)`) for hills and sandbars so Clay/Normals passes show zero harsh straight polygon seams.
-   - Add multi-scale photographic luminance relief (`luma_lo`, `luma_mid - luma_lo`, `luma_hi - luma_mid`) on vegetation, rocks, and ground so **White Model** reads as detailed 3D relief.
-   - Extrude upright foreground subjects (people, pets, poles) narrowly from dark silhouette masks **excluding flat ground/water reflections**.
-   - Always output a 2×2 `bake_debug.jpg` montage (`[Original+Edges+Subjects | Masks RGB | Depth*AO | Flow RG]`) and visually inspect before wiring Three.js.
+Prefer real neural extraction over luminance/Sobel proxies (brightness heuristics invert dark twilight scenes around campfires, lanterns, and glowing pools):
+
+```bash
+PYTORCH_ENABLE_MPS_FALLBACK=1 HF_HUB_OFFLINE=1 .venv/bin/python scripts/bake_scene_assets.py
+```
+
+1. **Depth Anything V2 Large** (`depth-anything/Depth-Anything-V2-Large-hf`, `local_files_only=True`):
+   - Normalize via `[1.0, 99.5]` percentiles.
+   - Ensure foreground sits higher than background; suppress bright fire/puddle depth spikes by blending with `ndimage.gaussian_filter(elev_f, 26.0)` inside `fire_core` / puddle masks.
+2. **Marigold Normals v1.1 fp16** (`prs-eth/marigold-normals-v1-1`, `variant="fp16"`, `ensemble_size=4`, `num_inference_steps=10`):
+   - Subtract active-region mean normal (DC-bias removal) before scaling `mx, mz`, blend with elevation gradient, enforce `y >= 0.18`.
+3. **SAM 2.1 Large** (`facebook/sam2.1-hiera-large`, `local_files_only=True`):
+   - Segment every grounded subject (person, pet, rowboat, tent) and emergent obstacle (creek/river boulders) using positive + negative point prompts.
+   - Apply tight bounding-box guards (e.g. clamp person masks strictly above puddle reflections) and reject leaks if `mean() > 0.025–0.065`.
+4. **Analytical Hydraulic Flow with Obstacle Deflection**:
+   - Compute smoothed tangent `(tx, ty)` along river/creek centerline waypoints.
+   - Repel & deflect around smoothed obstacle masks (`obs = gaussian_filter(boulders, 10..12)`): `vx -= gx * 16.0; vy -= gy * 16.0`.
+   - Zero flow on static subjects and dry banks.
+5. **Debug Montage (`bake_debug.jpg`)**:
+   - Always call `np.ascontiguousarray(cv2.applyColorMap(..., cv2.COLORMAP_INFERNO)[:, :, ::-1])` before `cv2.putText(...)` to avoid non-contiguous stride errors in OpenCV.
 
 ---
 
 ## 2. Pixel-Locked Subject Editing (`image-generator` → Composite)
 
-When the user asks to add, swap, or edit an object inside an already-baked photo scene (e.g., *"add dog near man"*):
+When adding/editing an object inside an already-baked photo scene:
 
-1. Pass the **original full-res plate** to `image-generator` requesting identical framing, lighting, rim color, ground reflection, and grain.
-2. Resize the edited image to exact `orig_full.size` with `Image.Resampling.LANCZOS`.
-3. Blend **only a feathered elliptical patch** enclosing the new subject, contact reflection, and shadows onto the pristine original plate so 95–98% of the photo stays pixel-locked with zero drift:
-   ```python
-   ell_d = np.sqrt(((fu - cu) / ru) ** 2 + ((fv - cv) / rv) ** 2)
-   blend = 1.0 - smoothstep(0.55, 1.0, ell_d)
-   ring = (ell_d >= 0.90) & (ell_d <= 1.25)
-   shift = orig_full[ring].mean(axis=0) - edit_full[ring].mean(axis=0)
-   comp = orig_full * (1.0 - blend[..., None]) + np.clip(edit_full + shift, 0, 1) * blend[..., None]
-   ```
-4. Extract the new upright silhouette mask strictly inside the body bounding box (excluding flat mud/water reflection below paws/feet) using `diff_mag = np.linalg.norm(rgb - orig_small, axis=-1)`.
-5. Exclude the new mask from `water_mask`, extrude it proportionally in `depth.png` (e.g., dog `0.24` next to standing person `0.42`), add soft contact AO around its base, save a zoomed `composite_crop.jpg`, and visually verify zero seam before rebuilding.
+1. Edit the **original high-res plate** via `image-generator` matching angle, rim light, ground reflection, and film grain.
+2. Resize back to exact `orig_full.size` with `Image.Resampling.LANCZOS`.
+3. Blend **only a feathered elliptical patch** with local ring color matching onto the pristine original so 95–98% of pixels stay locked.
+4. Extract the new upright silhouette mask strictly inside the body bbox (excluding flat ground reflections), exclude it from active masks, extrude it proportionally in `depth.png`, add soft base contact AO, and inspect `composite_crop.jpg` + `bake_debug.jpg`.
 
 ---
 
-## 3. Battle-Tested GLSL ES 1.00 Pitfalls & Fixes
+## 3. Real-Time Element Shader Recipes
 
-Three.js `ShaderMaterial` defaults to GLSL ES 1.00 unless `glslVersion: THREE.GLSL3` is set. Follow these guards to prevent silent Metal/ANGLE failures and NaN bloom squares:
+### A. Glassy Dark Flowing Water + Fire Reflections
+- Keep twilight rivers dark and glassy (never milky gray): clamp `advScale` around `0.012–0.018`, use sharp sky glints (`pow(..., 92.0) * 0.32`), low Fresnel (`0.07–0.08`), and restrict whitewater foam strictly to high-energy chutes/wakes (`smoothstep(0.60, 0.88, fbm) * chuteMask`).
+- Smooth anti-aliased ripples in Modes 1 & 3 (`rFreq = 0.68–0.72`) prevent Nyquist stipple while crisp capillary frequency (`1.28–1.42`) runs in Beauty.
+- Add flickering GGX fire reflections off animated water normal `N` using exact `uFirePos` + shared multi-frequency `flk`.
 
-- **No `transpose()` or `mat3(mat4)` constructors**:
+### B. Physically-Based Firelight + Roaring Moving Flames
+- **Never paint a flat orange haze circle around a fire.** Compute inverse-square attenuation and normal-facing Lambert bounce multiplying real photo albedo & AO:
   ```glsl
-  mat3 mat3Transpose(mat3 m) {
-    return mat3(
-      m[0][0], m[1][0], m[2][0],
-      m[0][1], m[1][1], m[2][1],
-      m[0][2], m[1][2], m[2][2]
-    );
-  }
-  mat3 W = mat3(viewMatrix[0].xyz, viewMatrix[1].xyz, viewMatrix[2].xyz);
+  float flk = 0.55 * sin(uTime * 7.4) + 0.32 * sin(uTime * 14.1 + 1.4) + 0.22 * sin(uTime * 22.3 + 2.7);
+  vec3 toFire = uFirePos - vWorldPos;
+  float dist = length(toFire);
+  float atten = 1.0 / (1.0 + dist * dist * 0.14);
+  float ndl = clamp(dot(N, toFire / max(dist, 0.001)) * 0.85 + 0.15, 0.0, 1.0);
+  col *= 1.0 + vec3(1.0, 0.48, 0.14) * ndl * atten * clamp(vAO, 0.25, 1.0) * (0.40 + flk * 0.52) * uFireGlow * smoothstep(13.5, 1.4, dist);
   ```
-- **Never call `pow(negative, k)` or `pow(0.0, k)`**: Replace `pow(x, 2.0)` with `x * x`. Guard fractional powers with `pow(max(x, 0.0001), k)`.
-- **Dual-phase flow advection with non-water bleed protection**:
-  ```glsl
-  float phase0 = fract(uTime * uFlowSpeed);
-  float phase1 = fract(uTime * uFlowSpeed + 0.5);
-  float flowLerp = abs(2.0 * phase0 - 1.0);
-  float advScale = 0.019 * (0.45 + 0.85 * speedNorm); // float, NOT vec2!
-  vec2 uv0 = clamp(vWorldUV - rawFlow * phase0 * advScale, 0.001, 0.999);
-  vec2 uv1 = clamp(vWorldUV - rawFlow * phase1 * advScale, 0.001, 0.999);
-  float w0Valid = smoothstep(0.28, 0.72, texture2D(uWaterMaskMap, uv0).r);
-  float w1Valid = smoothstep(0.28, 0.72, texture2D(uWaterMaskMap, uv1).r);
-  vec3 adv0 = mix(basePhoto, texture2D(uAlbedoMap, clamp(uv0 + refr, 0.001, 0.999)).rgb, w0Valid);
-  vec3 adv1 = mix(basePhoto, texture2D(uAlbedoMap, clamp(uv1 + refr, 0.001, 0.999)).rgb, w1Valid);
-  vec3 photoAdvected = mix(adv0, adv1, flowLerp);
-  ```
-- **Eliminate wave-trough terrain poke-through holes**:
-  - In `terrain.vert.glsl`: depress the riverbed beneath open fluid (`displaced.y += h * uHeightScale - smoothstep(0.32, 0.72, waterM) * 0.16;`).
-  - In `water.vert.glsl`: lift open fluid slightly and clamp negative troughs (`displaced.y += baseHeight + max(hC, -0.065) + mix(-0.09, 0.08, smoothstep(0.22, 0.58, waterMask));`).
-- **Avoid double-gamma washout on photo-backed scenes**:
-  - Load `albedo.jpg` as `THREE.SRGBColorSpace` (linearized automatically in GLSL) and use gentle highlight roll-off (`acesSoftHighlights`) instead of heavy ACES S-curves + bright ambient fills that lift deep dark twilight shadows into milky gray-green.
-  - Apply `linearToSRGB` + 35mm animated film grain **only** on Beauty (or when `postOnDiagnostic` is toggled on); keep `Normals`, `White Model`, and `Motion Vectors` mathematically exact.
-- **3DGS Covariance Projection & Surface Crossfade**:
-  - Project $\Sigma_{3D} = M M^T \to \Sigma_{2D} = J W \Sigma_{3D} W^T J^T$ using explicit `mat3Transpose`, clamping extreme screen radii (`[1.0, 44.0]` px) to avoid giant blurry blobs.
-  - For built-in photo scenes in Beauty mode: keep `surfaceAlpha = 1.0, splatOpacityBoost = 0.0` at `uSplatScale >= 0.90` for razor-sharp photography, smoothly dissolving (`smoothstep(0.90, 0.42, uSplatScale)`) into all ~58k photo-colored 3DGS splats as `Splat scale` drops.
-  - For uploaded custom `.ply`/`.splat` files: set `uIsCustomSplats = 1.0`, hide the photo mesh, and render splats across all 5 diagnostic passes.
-- **Clean console favicon**: Include an inline data-URI `<link rel="icon" ...>` in `index.html` so headless Chromium reports `0` console 404 errors.
+- **Animate the flame silhouette itself** inside a tight chroma-extracted flame mask (`A` channel, dilated slightly upward): keep driftwood logs anchored (`fh = 0`), apply lateral storm-wind `whip` + curl turbulence + dual-phase upward UV advection + tip `lick` notches.
+- **Layer 5 additive 3D volumetric flame tongues** (`flamePlume.frag.glsl`) with fast upward-scrolling 4-octave FBM, sharp `smoothstep` licks, and a blackbody gradient (white-gold core → amber body → crimson tips).
+
+### C. Volumetric Fog, Smoke, Steam & Sunbeams
+- Use softly feathered quads (`smoothstep(0.0, 0.42, vUv) * (1.0 - smoothstep(0.58, 1.0, vUv))`) so zero rectangular edges ever appear.
+- Keep overlapping fog alphas low (`0.06–0.09` per layer) so background water/terrain contrast stays sharp.
+- Illuminate fog fragments dynamically by 3D distance to `uFirePos` so cool blue-silver mist glows warm amber when drifting near flames.
+- Hide all volumetric layers outside Mode 0 (`uRenderMode != 0`).
+
+### D. Slanted Instanced Rain + Concentric Puddle Rings
+- Render falling rain using `InstancedBufferGeometry` slender quads tilted along wind velocity (`dir` + camera-facing `side`), backlit warm near lanterns/fires and cool silver in shadow — never round dots.
+- Add 2–3 staggered cellular grids of expanding concentric rings (`cos((r - rad) * 24.0) * exp(-abs(r - rad) * 14.0) * (1.0 - age)`) into `N` so rain dimples live in Beauty, `Split Normals`, and `White Model`.
+
+### E. Electrical Neon Flicker (Audio-Syncable)
+- Combine steady hum + deterministic slot-based voltage dips (`step(0.76, hash11(slot + seed * 19.3))`) using separate seeds per neon color (`B` magenta, `A` cyan).
+- Tighten puddle chroma masks (`smoothstep(0.46, 0.86, magM)`) so dark wet asphalt stays moody.
+- Mirror the exact same `neonFlicker(t, seed)` function in Python audio synthesis so tube buzz crackles on every visual dip.
+
+### F. Circular Pinpoint Sparkles (Snow / Quartz Sand)
+- Never use `floor(vWorldPos.xz * k)` alone (creates blocky square cells). Use `fract()` + per-cell jitter + `exp(-dot(d, d) * 32.0)`.
+
+---
+
+## 4. Battle-Tested GLSL ES 1.00 Pitfalls & Fixes
+
+- **No `transpose()` or `mat3(mat4)` constructors**: Write explicit `mat3Transpose` and `mat3(m[0].xyz, m[1].xyz, m[2].xyz)`.
+- **No `pow(negative, k)` or `pow(0.0, k)`**: Guard fractional powers with `pow(max(x, 0.0001), k)`.
+- **Blue-up `Split Normals` (Mode 1)**: Oblique camera-space normals have a lime-green `+Y` cast. Display `normalize(vec3(N.x * 2.4, N.z * 2.4, max(N.y * 0.62, 0.18))) * 0.5 + 0.5`.
+- **Zero terrain/medium z-fighting**:
+  - `terrain.vert.glsl`: `displaced.y += h * uHeightScale - smoothstep(0.08, 0.38, mask) * 0.14;`
+  - `medium.vert.glsl`: `pos.y += dpS.r * uHeightScale + max(hC, -0.02) + mix(-0.03, 0.09, smoothstep(0.06, 0.36, mask));`
+- **No dark shadow pits in `White Model` (Mode 3)**: Clamp AO floor to `>= 0.44`.
+- **No double-gamma washout**: Load `albedo.jpg` as `THREE.SRGBColorSpace`, use gentle highlight rolloff, and apply `linearToSRGB` + 35mm grain only on Beauty (unless `postOnDiagnostic` is enabled).
+
+---
+
+## 5. Procedural 48 kHz Stereo Ambient Audio (`scipy` + `ffmpeg`)
+
+Generate seamless 16.0 s stereo soundscapes without stock files:
+1. Synthesize `N_OUT + N_XFADE` (`16.0 + 1.5 s` at `48 kHz`) using FFT-shaped pink/brown noise, Butterworth bandpass filters (`sosfiltfilt`), Poisson event trains (wood crackles, rain taps, puddle plinks, bubbles, steam sizzles), and constant-power stereo panning matching visual anchors.
+2. Wrap seamlessly via a `1.5 s` equal-power cosine/sine crossfade (`tail * cos + head * sin`).
+3. Normalize and encode to `public/assets/ambient.m4a`:
+   ```bash
+   ffmpeg -y -i raw.wav -af "loudnorm=I=-16:TP=-1.5:LRA=9" \
+     -ar 48000 -ac 2 -c:a aac -b:a 192k -t 16.000 public/assets/ambient.m4a
+   ```
+4. Verify with `volumedetect` (`mean_volume` ~ `-22` to `-17 dB`, `max_volume < -0.1 dB`), then mux losslessly into both MP4s:
+   ```bash
+   ffmpeg -y -i demo.mp4 -i public/assets/ambient.m4a \
+     -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -shortest -movflags +faststart demo.tmp.mp4 \
+     && mv demo.tmp.mp4 demo.mp4
+   ```
